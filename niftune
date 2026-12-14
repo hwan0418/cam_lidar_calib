@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# niftune — LiDAR-camera extrinsic tuning GUI (nif_cam_extrinsic_tuner).
+#
+#   ./niftune <config> [cam] [extra args...]
+#
+#     config : config/ 안의 짧은 이름(0829_RUN60) 또는 yaml 경로
+#     cam    : 1-9 = config camera_topics 의 순번 (기본 1), 또는 토픽 이름
+#
+#   ./niftune my_run                        # cam1
+#   ./niftune my_run 5                      # cam5 (camera_topics 5번째)
+#   ./niftune my_run /camera/x/image/compressed
+#   ./niftune --list                        # config 목록
+#   ./niftune --build                       # 빌드 (ROS2 source 후 cmake)
+
+set -eo pipefail
+
+PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BIN="${PKG_DIR}/build/cam_extrinsic_tuner"
+
+usage() {
+    sed -n '/^#   \./,/^#   \.\/niftune --build/p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'
+}
+
+case "${1:-}" in
+    --list|-l)
+        # 이름만으로는 어떤 bag 인지 알 수 없으니 경로를 같이 보여준다.
+        printf "%-24s %s\n" "CONFIG" "SENSOR BAG"
+        for f in "${PKG_DIR}"/config/*.yaml; do
+            n="$(basename "$f" .yaml)"
+            bag="$(sed -n 's/^[[:space:]]*\(sensor\|lidar\)_bag_path:[[:space:]]*//p' "$f" | head -1)"
+            mark=" "; [[ -d "$bag" ]] || mark="!"      # ! = 지금 이 머신에서 접근 불가
+            printf "%s%-23s %s\n" "$mark" "$n" "$bag"
+        done
+        echo
+        echo "! = bag 경로가 지금 없음 (드라이브 미마운트 등)"
+        exit 0 ;;
+    --build|-b)
+        : "${ROS_DISTRO:=galactic}"
+        . "/opt/ros/${ROS_DISTRO}/setup.bash"
+        cmake -S "${PKG_DIR}" -B "${PKG_DIR}/build" -DCMAKE_BUILD_TYPE=Release
+        exec cmake --build "${PKG_DIR}/build" -j"$(nproc)" ;;
+    -h|--help|"")
+        usage; exit 1 ;;
+esac
+
+CONFIG="$1"; shift
+if [[ ! -f "$CONFIG" ]]; then
+    for cand in "${PKG_DIR}/config/${CONFIG}" \
+                "${PKG_DIR}/config/${CONFIG}.yaml"; do
+        [[ -f "$cand" ]] && { CONFIG="$cand"; break; }
+    done
+fi
+[[ -f "$CONFIG" ]] || { echo "config 없음: $1   (./niftune --list)" >&2; exit 1; }
+
+# cam 인자: 숫자면 config camera_topics 의 순번, /로 시작하면 토픽 그대로, 없으면 cam1
+case "${1:-1}" in
+    [1-9]) CAM=(--camera "${1:-1}"); [[ $# -gt 0 ]] && shift ;;
+    /*)    CAM=(--image_topic "$1"); shift ;;
+    *)     CAM=(--camera 1) ;;   # cam 생략, 나머지는 통과
+esac
+
+[[ -x "$BIN" ]] || {
+    echo "빌드가 없다: $BIN" >&2
+    echo "  ./niftune --build" >&2
+    exit 1
+}
+
+: "${ROS_DISTRO:=galactic}"
+. "/opt/ros/${ROS_DISTRO}/setup.bash"
+
+echo "config : ${CONFIG}"
+echo "camera : ${CAM[*]}"
+echo "bag    : $(sed -n 's/^[[:space:]]*\(sensor\|lidar\)_bag_path:[[:space:]]*//p' "$CONFIG" | head -1)"
+exec "$BIN" --inputs_yaml_path "$CONFIG" "${CAM[@]}" "$@"

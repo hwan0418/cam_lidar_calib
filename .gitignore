@@ -1,0 +1,15 @@
+# bag 에서 뽑아낸 튜닝 캐시(이미지·매니페스트). 언제든 재생성되고 1.4 GB 다.
+runtime_output/
+
+# ImGui 창 위치. 사람·화면마다 달라져 매번 diff 가 생긴다.
+imgui.ini
+
+# deps_install.sh 가 받아오는 외부 의존
+.deps/
+
+# cmake 빌드 산출물
+build/
+
+# 실제 캘리브레이션 값이 든 config 는 올리지 않는다 (example.yaml 만 추적)
+config/*.yaml
+!config/example.yaml
